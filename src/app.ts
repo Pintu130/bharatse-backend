@@ -10,20 +10,43 @@ import { ENV } from './config/env';
 
 const app = express();
 
+const normalizeOrigin = (value?: string): string[] =>
+  (value || '')
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
+const allowedOrigins = new Set(
+  [
+    ...normalizeOrigin(ENV.FRONTEND_URL),
+    ...normalizeOrigin(ENV.ADMIN_URL),
+    'http://localhost:3000',
+    'http://localhost:3001',
+  ].filter(Boolean)
+);
+
 app.use(helmet());
 app.use(compression());
 app.use(
   cors({
-    origin: Array.from(
-      new Set(
-        [
-          ENV.FRONTEND_URL,
-          ENV.ADMIN_URL,
-          'http://localhost:3000',
-          'http://localhost:3001',
-        ].filter(Boolean)
-      )
-    ),
+    origin: (origin, callback) => {
+      if (!origin) {
+        return callback(null, true);
+      }
+
+      const normalized = origin.replace(/\/+$/, '');
+      const withoutWww = normalized.replace(/^https?:\/\/www\./, (match) =>
+        match.replace('www.', '')
+      );
+      const withWww = normalized.replace(/^(https?:\/\/)/, '$1www.');
+
+      const isAllowed =
+        allowedOrigins.has(normalized) ||
+        allowedOrigins.has(withoutWww) ||
+        allowedOrigins.has(withWww);
+
+      return callback(null, isAllowed);
+    },
     credentials: true,
   })
 );
