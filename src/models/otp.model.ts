@@ -5,9 +5,12 @@ export type OtpPurpose = 'user_login' | 'password_reset';
 
 class Otp extends Model {
   declare id: CreationOptional<string>;
-  declare email: string;
+  declare email: string | null;
+  declare phone: string | null;
   declare purpose: OtpPurpose;
-  declare codeHash: string;
+  declare codeHash: string | null;
+  declare sessionId: string | null;
+  declare attempts: CreationOptional<number>;
   declare expiresAt: Date;
   declare consumedAt: Date | null;
   declare readonly createdAt: CreationOptional<Date>;
@@ -23,7 +26,11 @@ Otp.init(
     },
     email: {
       type: DataTypes.STRING,
-      allowNull: false,
+      allowNull: true,
+    },
+    phone: {
+      type: DataTypes.STRING,
+      allowNull: true,
     },
     purpose: {
       type: DataTypes.ENUM('user_login', 'password_reset'),
@@ -31,7 +38,16 @@ Otp.init(
     },
     codeHash: {
       type: DataTypes.STRING,
+      allowNull: true,
+    },
+    sessionId: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+    attempts: {
+      type: DataTypes.INTEGER,
       allowNull: false,
+      defaultValue: 0,
     },
     expiresAt: {
       type: DataTypes.DATE,
@@ -47,7 +63,10 @@ Otp.init(
     modelName: 'Otp',
     tableName: 'otps',
     timestamps: true,
-    indexes: [{ fields: ['email', 'purpose'] }],
+    indexes: [
+      { fields: ['email', 'purpose'] },
+      { fields: ['phone', 'purpose'] },
+    ],
   }
 );
 

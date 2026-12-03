@@ -26,7 +26,7 @@ export const adminLogin = asyncHandler(async (req: Request, res: Response) => {
   }
 
   const accessToken = signAccessToken({ sub: admin.id, type: 'admin' });
-  const refreshToken = signRefreshToken(admin.id);
+  const { token: refreshToken } = signRefreshToken(admin.id, 'admin');
 
   res.json(
     new ApiResponse(200, 'Admin logged in successfully', {
@@ -53,6 +53,10 @@ export const adminRefreshToken = asyncHandler(
       throw new ApiError(401, 'Invalid or expired refresh token');
     }
 
+    if (payload.principal !== 'admin') {
+      throw new ApiError(401, 'Invalid or expired refresh token');
+    }
+
     const admin = await Admin.findByPk(payload.sub);
     if (!admin) throw new ApiError(401, 'Admin not found');
 
@@ -61,7 +65,7 @@ export const adminRefreshToken = asyncHandler(
     }
 
     const accessToken = signAccessToken({ sub: admin.id, type: 'admin' });
-    const newRefreshToken = signRefreshToken(admin.id);
+    const { token: newRefreshToken } = signRefreshToken(admin.id, 'admin');
 
     res.json(
       new ApiResponse(200, 'Tokens refreshed', {

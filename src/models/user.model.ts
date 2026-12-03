@@ -5,7 +5,7 @@ export type UserRole = 'user' | 'admin';
 
 class User extends Model {
   declare id: CreationOptional<string>;
-  declare email: string;
+  declare email: string | null;
   declare googleId: string | null;
   declare name: string | null;
   declare phone: string | null;
@@ -27,7 +27,7 @@ User.init(
     },
     email: {
       type: DataTypes.STRING,
-      allowNull: false,
+      allowNull: true,
       unique: true,
       validate: { isEmail: true },
     },
@@ -43,6 +43,7 @@ User.init(
     phone: {
       type: DataTypes.STRING,
       allowNull: true,
+      unique: true,
     },
     profileImage: {
       type: DataTypes.STRING,
@@ -73,7 +74,10 @@ User.init(
     modelName: 'User',
     tableName: 'users',
     timestamps: true,
-    indexes: [{ unique: true, fields: ['email'] }],
+    indexes: [
+      { unique: true, fields: ['email'] },
+      { unique: true, fields: ['phone'] },
+    ],
   }
 );
 

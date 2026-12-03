@@ -1,9 +1,11 @@
 import app from './app';
 import { syncDatabase, seedDefaultAdmin } from './models';
+import { runMigrations } from './config/migrations';
 import { ENV } from './config/env';
 
 async function start() {
   await syncDatabase(false, ENV.NODE_ENV !== 'production');
+  await runMigrations();
   await seedDefaultAdmin();
 
   app.listen(ENV.PORT, () => {

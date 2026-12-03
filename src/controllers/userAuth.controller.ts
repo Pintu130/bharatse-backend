@@ -1,32 +1,65 @@
 import { Request, Response } from 'express';
 import User from '../models/user.model';
-import { verifyOtp as verifyOtpCode, createAndSendOtp } from '../services/otp.service';
+import RefreshSession from '../models/refreshSession.model';
+import {
+  verifyOtp as verifyOtpCode,
+  createAndSendOtp,
+  createAndSendSmsOtp,
+  verifySmsOtp as verifySmsOtpCode,
+} from '../services/otp.service';
+import { normalizePhone, maskPhone } from '../services/sms.service';
 import { verifyGoogleIdToken } from '../services/google.service';
 import {
   signAccessToken,
   signRefreshToken,
   verifyRefreshToken,
+  hashToken,
+  safeHashMatch,
+  getAccessExpiresIn,
 } from '../services/token.service';
 import { ApiError } from '../utils/ApiError';
 import { ApiResponse } from '../utils/ApiResponse';
 import { asyncHandler } from '../utils/asyncHandler';
 
-const sendAuthResponse = (user: User, res: Response) => {
+const publicUser = (user: User) => ({
+  id: user.id,
+  email: user.email,
+  name: user.name,
+  phone: user.phone,
+  profileImage: user.profileImage,
+  role: user.role,
+  isVerified: user.isVerified,
+});
+
+const createSession = async (user: User, req: Request) => {
+  const { token, jti, expiresAt } = signRefreshToken(user.id, 'user');
+
+  await RefreshSession.create({
+    subjectId: user.id,
+    subjectType: 'user',
+    jti,
+    tokenHash: hashToken(token),
+    expiresAt,
+    ip: req.ip || null,
+    userAgent: req.get('user-agent')?.slice(0, 255) || null,
+  });
+
+  return token;
+};
+
+const sendAuthResponse = async (user: User, req: Request, res: Response) => {
   const accessToken = signAccessToken({ sub: user.id, type: 'user' });
-  const refreshToken = signRefreshToken(user.id);
+  const refreshToken = await createSession(user, req);
+
+  await user.update({ lastLoginAt: new Date() });
+
   res.json(
     new ApiResponse(200, 'Authenticated successfully', {
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        phone: user.phone,
-        profileImage: user.profileImage,
-        role: user.role,
-        isVerified: user.isVerified,
-      },
+      user: publicUser(user),
       accessToken,
       refreshToken,
+      tokenType: 'Bearer',
+      expiresIn: getAccessExpiresIn(),
     })
   );
 };
@@ -36,6 +69,8 @@ export const sendOtp = asyncHandler(async (req: Request, res: Response) => {
 
   const normalizedEmail = email.toLowerCase().trim();
   const existing = await User.findOne({ where: { email: normalizedEmail } });
+
+  if (existing && !existing.isActive) throw new ApiError(403, 'Account is deactivated');
 
   await createAndSendOtp(normalizedEmail, 'user_login');
 
@@ -61,10 +96,51 @@ export const verifyOtp = asyncHandler(async (req: Request, res: Response) => {
     });
   }
 
+  if (!user.isActive) throw new ApiError(403, 'Account is deactivated');
   if (!user.isVerified) await user.update({ isVerified: true });
-  await user.update({ lastLoginAt: new Date() });
 
-  sendAuthResponse(user, res);
+  await sendAuthResponse(user, req, res);
+});
+
+export const sendSmsOtp = asyncHandler(async (req: Request, res: Response) => {
+  const { phone: rawPhone } = req.body as { phone: string };
+  const phone = normalizePhone(rawPhone);
+
+  const existing = await User.findOne({ where: { phone } });
+  if (existing && !existing.isActive) throw new ApiError(403, 'Account is deactivated');
+
+  const { requestId, expiresIn, resendAfterSeconds } = await createAndSendSmsOtp(phone);
+
+  res.json(
+    new ApiResponse(200, 'OTP sent successfully', {
+      requestId,
+      expiresIn,
+      resendAfterSeconds,
+      phone: maskPhone(phone),
+    })
+  );
+});
+
+export const verifySmsOtp = asyncHandler(async (req: Request, res: Response) => {
+  const { phone: rawPhone, otp, requestId } = req.body as {
+    phone: string;
+    otp: string;
+    requestId: string;
+  };
+  const phone = normalizePhone(rawPhone);
+
+  const valid = await verifySmsOtpCode(requestId, phone, otp);
+  if (!valid) throw new ApiError(400, 'Invalid or expired OTP');
+
+  let user = await User.findOne({ where: { phone } });
+  if (!user) {
+    user = await User.create({ email: null, phone, isVerified: true });
+  }
+
+  if (!user.isActive) throw new ApiError(403, 'Account is deactivated');
+  if (!user.isVerified) await user.update({ isVerified: true });
+
+  await sendAuthResponse(user, req, res);
 });
 
 export const googleAuth = asyncHandler(async (req: Request, res: Response) => {
@@ -83,53 +159,104 @@ export const googleAuth = asyncHandler(async (req: Request, res: Response) => {
       isVerified: true,
     });
   } else {
+    if (!user.isActive) throw new ApiError(403, 'Account is deactivated');
     if (!user.googleId) await user.update({ googleId: googleUser.googleId });
     if (!user.name) await user.update({ name: googleUser.name });
     if (!user.profileImage) await user.update({ profileImage: googleUser.picture });
     if (!user.isVerified) await user.update({ isVerified: true });
   }
 
-  await user.update({ lastLoginAt: new Date() });
-
-  sendAuthResponse(user, res);
+  await sendAuthResponse(user, req, res);
 });
 
 export const refreshToken = asyncHandler(async (req: Request, res: Response) => {
-  const { refreshToken } = req.body as { refreshToken: string };
+  const { refreshToken: token } = req.body as { refreshToken: string };
 
   let payload;
   try {
-    payload = verifyRefreshToken(refreshToken);
+    payload = verifyRefreshToken(token);
   } catch {
     throw new ApiError(401, 'Invalid or expired refresh token');
   }
 
+  if (payload.principal !== 'user') {
+    throw new ApiError(401, 'Invalid or expired refresh token');
+  }
+
+  const session = await RefreshSession.findOne({
+    where: { jti: payload.jti, subjectId: payload.sub, subjectType: 'user' },
+  });
+
+  if (!session) throw new ApiError(401, 'Invalid or expired refresh token');
+
+  if (session.revokedAt) {
+    await RefreshSession.update(
+      { revokedAt: new Date() },
+      { where: { subjectId: payload.sub, subjectType: 'user', revokedAt: null } }
+    );
+    throw new ApiError(401, 'Refresh token has been revoked');
+  }
+
+  if (
+    session.expiresAt.getTime() <= Date.now() ||
+    !safeHashMatch(session.tokenHash, hashToken(token))
+  ) {
+    throw new ApiError(401, 'Invalid or expired refresh token');
+  }
+
   const user = await User.findByPk(payload.sub);
-  if (!user) throw new ApiError(401, 'User not found');
+  if (!user || !user.isActive) throw new ApiError(401, 'Invalid or expired refresh token');
+
+  const next = signRefreshToken(user.id, 'user');
+  await RefreshSession.create({
+    subjectId: user.id,
+    subjectType: 'user',
+    jti: next.jti,
+    tokenHash: hashToken(next.token),
+    expiresAt: next.expiresAt,
+    ip: req.ip || null,
+    userAgent: req.get('user-agent')?.slice(0, 255) || null,
+  });
+  await session.update({ revokedAt: new Date(), replacedByJti: next.jti });
 
   const accessToken = signAccessToken({ sub: user.id, type: 'user' });
-  const newRefreshToken = signRefreshToken(user.id);
-
-  res.json(new ApiResponse(200, 'Tokens refreshed', { accessToken, refreshToken: newRefreshToken }));
-});
-
-export const getMe = asyncHandler(async (req: Request, res: Response) => {
-  const user = await User.findByPk(req.userId);
-  if (!user) throw new ApiError(404, 'User not found');
 
   res.json(
-    new ApiResponse(200, 'User profile', {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      phone: user.phone,
-      profileImage: user.profileImage,
-      role: user.role,
-      isVerified: user.isVerified,
+    new ApiResponse(200, 'Tokens refreshed', {
+      accessToken,
+      refreshToken: next.token,
+      tokenType: 'Bearer',
+      expiresIn: getAccessExpiresIn(),
     })
   );
 });
 
-export const logout = asyncHandler(async (_req: Request, res: Response) => {
+export const getMe = asyncHandler(async (req: Request, res: Response) => {
+  const user = await User.findByPk(req.userId);
+  if (!user || !user.isActive) throw new ApiError(404, 'User not found');
+
+  res.json(new ApiResponse(200, 'User profile', publicUser(user)));
+});
+
+export const logout = asyncHandler(async (req: Request, res: Response) => {
+  const { refreshToken: token } = (req.body || {}) as { refreshToken?: string };
+
+  if (typeof token === 'string' && token) {
+    try {
+      const payload = verifyRefreshToken(token);
+      await RefreshSession.update(
+        { revokedAt: new Date() },
+        { where: { jti: payload.jti, subjectId: payload.sub, revokedAt: null } }
+      );
+    } catch {
+      // Ignore invalid refresh tokens on logout.
+    }
+  } else if (req.userId) {
+    await RefreshSession.update(
+      { revokedAt: new Date() },
+      { where: { subjectId: req.userId, subjectType: 'user', revokedAt: null } }
+    );
+  }
+
   res.json(new ApiResponse(200, 'Logged out successfully'));
 });

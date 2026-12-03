@@ -67,19 +67,57 @@ Admin.init(
 );
 
 export async function seedDefaultAdmin(): Promise<void> {
-  const count = await Admin.count();
-  if (count > 0) return;
+  const email = ENV.ADMIN.EMAIL.toLowerCase().trim();
+  const configuredPassword = ENV.ADMIN.PASSWORD;
 
-  const generatedPassword = randomBytes(12).toString('base64url');
-  await Admin.create({
-    email: ENV.ADMIN.EMAIL,
-    passwordHash: generatedPassword,
-    name: 'Super Admin',
-    role: 'super_admin',
-  });
-  console.log(
-    `[Seed] Default admin created: ${ENV.ADMIN.EMAIL}. Generated password (note it down, change it after first login): ${generatedPassword}`
-  );
+  if (configuredPassword && configuredPassword.length < 6) {
+    throw new Error('ADMIN_PASSWORD must be at least 6 characters');
+  }
+
+  let admin = await Admin.findOne({ where: { email } });
+  if (!admin) {
+    admin = await Admin.findOne({ where: { role: 'super_admin' } });
+  }
+
+  if (!admin) {
+    const password = configuredPassword || randomBytes(12).toString('base64url');
+    await Admin.create({
+      email,
+      passwordHash: password,
+      name: 'Super Admin',
+      role: 'super_admin',
+    });
+    if (configuredPassword) {
+      console.log(`[Seed] Default admin created from env: ${email}`);
+    } else {
+      console.log(
+        `[Seed] Default admin created: ${email}. Generated password (note it down, change it after first login): ${password}`
+      );
+    }
+    return;
+  }
+
+  const changes: string[] = [];
+  if (admin.email !== email) {
+    admin.email = email;
+    changes.push('email');
+  }
+  if (admin.role !== 'super_admin') {
+    admin.role = 'super_admin';
+    changes.push('role');
+  }
+  if (
+    configuredPassword &&
+    !(await admin.comparePassword(configuredPassword))
+  ) {
+    admin.passwordHash = configuredPassword;
+    changes.push('password');
+  }
+
+  if (changes.length > 0) {
+    await admin.save();
+    console.log(`[Seed] Default admin updated from env (${changes.join(', ')}): ${email}`);
+  }
 }
 
 export default Admin;

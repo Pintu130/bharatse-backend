@@ -17,9 +17,15 @@ const nodeEnv = process.env.NODE_ENV || 'development';
 const jwtSecret = process.env.JWT_SECRET || (nodeEnv === 'production' ? '' : 'dev-secret');
 const jwtRefreshSecret =
   process.env.JWT_REFRESH_SECRET || (nodeEnv === 'production' ? '' : 'dev-refresh-secret');
+const smsProvider = process.env.SMS_PROVIDER || '2factor';
+const twoFactorApiKey = process.env.TWO_FACTOR_API_KEY || '';
 
 if (nodeEnv === 'production' && (jwtSecret.length < 32 || jwtRefreshSecret.length < 32)) {
   throw new Error('JWT_SECRET and JWT_REFRESH_SECRET must be at least 32 characters in production');
+}
+
+if (nodeEnv === 'production' && smsProvider === '2factor' && !twoFactorApiKey) {
+  throw new Error('TWO_FACTOR_API_KEY is required when SMS_PROVIDER=2factor');
 }
 
 export const ENV = {
@@ -28,6 +34,11 @@ export const ENV = {
   APP_BASE_URL: process.env.APP_BASE_URL || 'http://localhost:7000',
   FRONTEND_URL: process.env.FRONTEND_URL || 'http://localhost:3000',
   ADMIN_URL: process.env.ADMIN_URL || 'http://localhost:3001',
+
+  SMS_PROVIDER: smsProvider,
+  TWO_FACTOR_API_KEY: twoFactorApiKey,
+  TWO_FACTOR_OTP_TEMPLATE: process.env.TWO_FACTOR_OTP_TEMPLATE || '',
+  SMS_COUNTRY_CODE: process.env.SMS_COUNTRY_CODE || '91',
 
   DATABASE_URL: process.env.DATABASE_URL || '',
 
@@ -43,7 +54,7 @@ export const ENV = {
   JWT: {
     SECRET: jwtSecret,
     REFRESH_SECRET: jwtRefreshSecret,
-    ACCESS_EXPIRY: process.env.JWT_ACCESS_EXPIRY || '7d',
+    ACCESS_EXPIRY: process.env.JWT_ACCESS_EXPIRY || '15m',
     REFRESH_EXPIRY: process.env.JWT_REFRESH_EXPIRY || '7d',
   },
 
@@ -78,5 +89,6 @@ export const ENV = {
 
   ADMIN: {
     EMAIL: process.env.ADMIN_EMAIL || 'admin@bharatse.com',
+    PASSWORD: process.env.ADMIN_PASSWORD || '',
   },
 };
