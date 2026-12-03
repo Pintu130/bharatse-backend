@@ -1,7 +1,11 @@
 import { DataTypes, Model, type CreationOptional } from 'sequelize';
 import { sequelize } from '../config/db';
 
-export type OtpPurpose = 'user_login' | 'password_reset';
+export type OtpPurpose =
+  | 'user_login'
+  | 'password_reset'
+  | 'email_change'
+  | 'phone_change';
 
 class Otp extends Model {
   declare id: CreationOptional<string>;
@@ -33,7 +37,12 @@ Otp.init(
       allowNull: true,
     },
     purpose: {
-      type: DataTypes.ENUM('user_login', 'password_reset'),
+      type: DataTypes.ENUM(
+        'user_login',
+        'password_reset',
+        'email_change',
+        'phone_change'
+      ),
       allowNull: false,
     },
     codeHash: {

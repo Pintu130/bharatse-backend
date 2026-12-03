@@ -53,13 +53,15 @@ export async function verifyOtp(email: string, purpose: OtpPurpose, code: string
 }
 
 export async function createAndSendSmsOtp(
-  phone: string
+  phone: string,
+  purpose: OtpPurpose = 'user_login',
+  email: string | null = null
 ): Promise<{ requestId: string; expiresIn: number; resendAfterSeconds: number }> {
   const now = new Date();
   const recent = await Otp.findAll({
     where: {
       phone,
-      purpose: 'user_login',
+      purpose,
       createdAt: { [Op.gte]: new Date(now.getTime() - SMS_REQUEST_WINDOW_MS) },
     },
     order: [['createdAt', 'DESC']],
@@ -95,12 +97,13 @@ export async function createAndSendSmsOtp(
 
   await Otp.update(
     { consumedAt: now },
-    { where: { phone, purpose: 'user_login', consumedAt: null } }
+    { where: { phone, purpose, consumedAt: null } }
   );
 
   const otp = await Otp.create({
     phone,
-    purpose: 'user_login',
+    purpose,
+    email,
     sessionId,
     expiresAt: new Date(now.getTime() + ENV.OTP_EXPIRY_MINUTES * 60 * 1000),
   });
@@ -115,13 +118,16 @@ export async function createAndSendSmsOtp(
 export async function verifySmsOtp(
   requestId: string,
   phone: string,
-  code: string
+  code: string,
+  purpose: OtpPurpose = 'user_login',
+  email: string | null = null
 ): Promise<boolean> {
   const otp = await Otp.findOne({
     where: {
       id: requestId,
       phone,
-      purpose: 'user_login',
+      purpose,
+      ...(email ? { email } : {}),
       consumedAt: null,
       expiresAt: { [Op.gt]: new Date() },
     },
