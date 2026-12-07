@@ -115,29 +115,90 @@ export const listProducts = asyncHandler(async (req: Request, res: Response) => 
   const search = String(req.query.search ?? '').trim();
   const status = String(req.query.status ?? 'all');
   const categoryId = String(req.query.categoryId ?? '').trim();
+  const categorySlug = String(req.query.categorySlug ?? '').trim().toLowerCase();
+  const exactCategory = String(req.query.exactCategory ?? '') === 'true';
   const from = String(req.query.from ?? '').trim();
   const to = String(req.query.to ?? '').trim();
   const featured = String(req.query.isFeatured ?? '').trim();
+  const minPrice = asNum(req.query.minPrice);
+  const maxPrice = asNum(req.query.maxPrice);
+  const priceRanges = String(req.query.priceRanges ?? '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+  const sort = String(req.query.sort ?? 'newest').trim();
   const page = Math.max(1, Number(req.query.page) || 1);
-  const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 10));
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 12));
 
   const where: WhereOptions = {};
   if (status === 'active') (where as any).isActive = true;
   if (status === 'inactive') (where as any).isActive = false;
   if (featured === 'true') (where as any).isFeatured = true;
-  if (categoryId) (where as any).categoryId = categoryId;
+
+  let resolvedCategoryId = categoryId;
+  if (!resolvedCategoryId && categorySlug) {
+    const cat = await Category.findOne({ where: { slug: categorySlug }, attributes: ['id'] });
+    if (cat) resolvedCategoryId = cat.id;
+    else {
+      res.json(new ApiResponse(200, 'Products fetched', { products: [], pagination: { page, limit, total: 0, totalPages: 0, hasNextPage: false, hasPrevPage: false } }));
+      return;
+    }
+  }
+
+  if (resolvedCategoryId) {
+    let ids = [resolvedCategoryId];
+    if (!exactCategory) {
+      const childRows = await Category.findAll({ where: { parentId: resolvedCategoryId }, attributes: ['id'] });
+      ids = [...ids, ...childRows.map((c: Cat) => c.id)];
+    }
+    (where as any)[Op.and] = [
+      ...(((where as any)[Op.and] as any[]) || []),
+      { [Op.or]: [{ categoryId: { [Op.in]: ids } }, ...ids.map((id) => ({ categoryIds: { [Op.contains]: [id] } }))] },
+    ];
+  }
+
   if (from || to) {
     const range: any = {};
     if (from) range[Op.gte] = new Date(`${from}T00:00:00.000Z`);
     if (to) range[Op.lte] = new Date(`${to}T23:59:59.999Z`);
     (where as any).createdAt = range;
   }
+  if (minPrice !== null || maxPrice !== null) {
+    const range: any = {};
+    if (minPrice !== null) range[Op.gte] = minPrice;
+    if (maxPrice !== null) range[Op.lte] = maxPrice;
+    (where as any).price = range;
+  }
+  if (priceRanges.length) {
+    const rangeConds: any[] = [];
+    for (const token of priceRanges) {
+      if (token === 'under-500') rangeConds.push({ price: { [Op.lt]: 500 } });
+      else if (token === '500-1000') rangeConds.push({ price: { [Op.gte]: 500, [Op.lt]: 1000 } });
+      else if (token === '1000-2000') rangeConds.push({ price: { [Op.gte]: 1000, [Op.lt]: 2000 } });
+      else if (token === '2000-5000') rangeConds.push({ price: { [Op.gte]: 2000, [Op.lt]: 5000 } });
+      else if (token === 'above-5000') rangeConds.push({ price: { [Op.gte]: 5000 } });
+    }
+    if (rangeConds.length) {
+      (where as any)[Op.and] = [
+        ...(((where as any)[Op.and] as any[]) || []),
+        { [Op.or]: rangeConds },
+      ];
+    }
+  }
   if (search) {
     const like = `%${search}%`;
-    (where as any)[Op.or] = [{ name: { [Op.iLike]: like } }, { sku: { [Op.iLike]: like } }, { brand: { [Op.iLike]: like } }, { slug: { [Op.iLike]: like } }];
+    (where as any)[Op.or] = [{ name: { [Op.iLike]: like } }, { sku: { [Op.iLike]: like } }, { brand: { [Op.iLike]: like } }, { slug: { [Op.iLike]: like } }, { description: { [Op.iLike]: like } }];
   }
 
-  const { rows, count } = await Product.findAndCountAll({ where, order: [['createdAt', 'DESC']], limit, offset: (page - 1) * limit });
+  const order: any =
+    sort === 'price_asc' ? [['price', 'ASC']] :
+    sort === 'price_desc' ? [['price', 'DESC']] :
+    sort === 'name_asc' ? [['name', 'ASC']] :
+    sort === 'name_desc' ? [['name', 'DESC']] :
+    sort === 'oldest' ? [['createdAt', 'ASC']] :
+    [['createdAt', 'DESC']];
+
+  const { rows, count } = await Product.findAndCountAll({ where, order, limit, offset: (page - 1) * limit });
   const catIds = Array.from(new Set(rows.map((r) => r.categoryId).filter(Boolean))) as string[];
   const names = await categoryNameMap(catIds);
   const totalPages = Math.ceil(count / limit) || 0;

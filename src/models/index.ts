@@ -9,6 +9,7 @@ import Category from './category.model';
 import Size from './size.model';
 import Brand from './brand.model';
 import Product from './product.model';
+import Review from './review.model';
 
 User.hasMany(Address, {
   foreignKey: 'userId',
@@ -18,8 +19,20 @@ User.hasMany(Address, {
 Address.belongsTo(User, { foreignKey: 'userId', as: 'user' });
 Category.hasMany(Product, { foreignKey: 'categoryId', as: 'products' });
 Product.belongsTo(Category, { foreignKey: 'categoryId', as: 'category' });
+User.hasMany(Review, {
+  foreignKey: 'userId',
+  as: 'reviews',
+  onDelete: 'CASCADE',
+});
+Review.belongsTo(User, { foreignKey: 'userId', as: 'user' });
+Product.hasMany(Review, {
+  foreignKey: 'productId',
+  as: 'reviews',
+  onDelete: 'SET NULL',
+});
+Review.belongsTo(Product, { foreignKey: 'productId', as: 'product' });
 
-export { sequelize, Admin, User, Otp, Address, CmsPage, HeroSetting, Category, Size, Brand, Product };
+export { sequelize, Admin, User, Otp, Address, CmsPage, HeroSetting, Category, Size, Brand, Product, Review };
 export { seedDefaultAdmin } from './admin.model';
 export { ensureDefaultCmsPages } from './cmsPage.model';
 export { ensureDefaultHero } from './hero.model';
