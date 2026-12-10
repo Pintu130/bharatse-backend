@@ -41,6 +41,11 @@ async function assertPhoneAvailable(phone: string, userId: string): Promise<void
   }
 }
 
+export const getProfile = asyncHandler(async (req: Request, res: Response) => {
+  const user = await requireUser(req.userId);
+  res.json(new ApiResponse(200, 'Profile fetched', publicUser(user)));
+});
+
 export const updateProfile = asyncHandler(async (req: Request, res: Response) => {
   const user = await requireUser(req.userId);
   const { name } = req.body as { name: string };

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {
+  getProfile,
   updateProfile,
   requestEmailChange,
   verifyEmailChange,
@@ -31,6 +32,7 @@ const router = Router();
 
 router.use(authenticateUser);
 
+router.get('/me', getProfile);
 router.patch('/me', validate(updateProfileSchema), updateProfile);
 
 router.post(

@@ -3,6 +3,8 @@ import { Op, fn, col, type WhereOptions } from 'sequelize';
 import Review from '../models/review.model';
 import Product from '../models/product.model';
 import User from '../models/user.model';
+import Order from '../models/order.model';
+import OrderItem from '../models/orderItem.model';
 import { ApiError } from '../utils/ApiError';
 import { ApiResponse } from '../utils/ApiResponse';
 import { asyncHandler } from '../utils/asyncHandler';
@@ -55,6 +57,32 @@ async function findExistingReview(
   return Review.findOne({
     where: withProductFilter(slug, productId, { userId }),
   });
+}
+
+async function hasDeliveredOrder(
+  userId: string,
+  slug: string,
+  productId: string | null | undefined
+) {
+  const itemConditions: WhereOptions[] = [{ productSlug: slug }];
+  if (productId) itemConditions.push({ productId });
+  const itemWhere: WhereOptions = {};
+  (itemWhere as Record<PropertyKey, unknown>)[Op.or] = itemConditions;
+
+  const match = await OrderItem.findOne({
+    where: itemWhere,
+    include: [
+      {
+        model: Order,
+        as: 'order',
+        attributes: ['id', 'status', 'userId'],
+        where: { userId, status: 'Delivered' },
+        required: true,
+      },
+    ],
+    attributes: ['id'],
+  });
+  return Boolean(match);
 }
 
 export const listProductReviews = asyncHandler(
@@ -116,13 +144,16 @@ export const getReviewEligibility = asyncHandler(
     if (!user || !user.isActive) throw new ApiError(404, 'User not found');
 
     const product = await resolveProduct(slug);
-    const existing = await findExistingReview(user.id, slug, product?.id);
+    const [existing, delivered] = await Promise.all([
+      findExistingReview(user.id, slug, product?.id),
+      hasDeliveredOrder(user.id, slug, product?.id),
+    ]);
 
     res.json(
       new ApiResponse(200, 'Review eligibility fetched', {
-        canReview: true,
+        canReview: delivered || Boolean(existing),
         alreadyReviewed: Boolean(existing),
-        requiresDeliveredOrder: false,
+        requiresDeliveredOrder: true,
         review: existing ? toReview(existing) : null,
       })
     );
@@ -145,6 +176,10 @@ export const submitProductReview = asyncHandler(
       user.name?.trim() || user.email || user.phone || 'Customer';
 
     const existing = await findExistingReview(user.id, slug, productId);
+    const delivered = await hasDeliveredOrder(user.id, slug, productId);
+    if (!delivered && !existing) {
+      throw new ApiError(403, 'You can review this product after it is delivered');
+    }
 
     if (existing) {
       await existing.update({
@@ -154,6 +189,7 @@ export const submitProductReview = asyncHandler(
         userName,
         rating,
         comment,
+        isVerifiedPurchase: delivered || existing.isVerifiedPurchase,
       });
       res.json(new ApiResponse(200, 'Review updated', toReview(existing)));
       return;
@@ -168,7 +204,7 @@ export const submitProductReview = asyncHandler(
       rating,
       comment,
       isVisible: true,
-      isVerifiedPurchase: false,
+      isVerifiedPurchase: delivered,
     });
 
     res
