@@ -4,7 +4,7 @@ import { runMigrations } from './config/migrations';
 import { ENV } from './config/env';
 
 async function start() {
-  await syncDatabase(false, ENV.NODE_ENV !== 'production');
+  await syncDatabase();
   await runMigrations();
   await seedDefaultAdmin();
   await ensureDefaultCmsPages();
