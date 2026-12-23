@@ -25,6 +25,7 @@ import cmsRoutes from './cms.routes';
 import { adminHeroRouter, publicHeroRouter } from './hero.routes';
 import uploadRoutes from './upload.routes';
 import { adminDeliveryRouter, publicDeliveryRouter } from './delivery.routes';
+import { adminSiteSettingRouter, publicSiteSettingRouter } from './siteSetting.routes';
 import { ApiResponse } from '../utils/ApiResponse';
 
 const router = Router();
@@ -61,6 +62,8 @@ router.use('/cms', cmsRoutes);
 router.use('/hero', publicHeroRouter);
 router.use('/upload', uploadRoutes);
 router.use('/delivery', publicDeliveryRouter);
+router.use('/admin/settings', adminSiteSettingRouter);
+router.use('/settings', publicSiteSettingRouter);
 
 export default router;
 

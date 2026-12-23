@@ -1,6 +1,7 @@
 import { Op } from 'sequelize';
 import { ApiError } from '../utils/ApiError';
 import { DeliveryPincode, DeliveryZone, DeliveryZoneRate, DeliveryWeightSlab, ensureDefaultDeliverySetup } from '../models';
+import { getSiteSettings, type SiteSettingsData } from '../models/siteSetting.model';
 
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
 const round2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
@@ -24,10 +25,8 @@ export type ShippingQuote = {
   message?: string;
 };
 
-function gstRateForSubtotal(subtotal: number) {
-  // India GST slabs vary by product; this checkout uses a practical default:
-  // 5% for lower-value orders, 18% for higher-value orders.
-  return subtotal > 1000 ? 0.18 : 0.05;
+function gstRateForSubtotal(subtotal: number, settings: SiteSettingsData) {
+  return (subtotal > settings.gstSlabThreshold ? settings.gstUpperRate : settings.gstLowerRate) / 100;
 }
 
 async function pickRate(zoneId: string | null) {
@@ -44,10 +43,11 @@ async function pickRate(zoneId: string | null) {
 
 export async function quoteShipping(subtotalInput: number, pincodeInput?: string): Promise<ShippingQuote> {
   await ensureDefaultDeliverySetup();
+  const settings = await getSiteSettings();
   const subtotal = round2(Math.max(0, n(subtotalInput)));
   const pincode = String(pincodeInput || '').trim();
-  const freeShippingThreshold = 999;
-  const taxRate = gstRateForSubtotal(subtotal);
+  const freeShippingThreshold = settings.freeDeliveryThreshold;
+  const taxRate = gstRateForSubtotal(subtotal, settings);
   const tax = round2(subtotal * taxRate);
 
   if (!pincode) {
@@ -68,7 +68,7 @@ export async function quoteShipping(subtotalInput: number, pincodeInput?: string
     const rate = await pickRate(zone.id);
     if (rate) shipping = n(rate.baseRate);
   }
-  const isFreeShipping = subtotal >= freeShippingThreshold || subtotal === 0;
+  const isFreeShipping = freeShippingThreshold > 0 && (subtotal >= freeShippingThreshold || subtotal === 0);
   if (isFreeShipping) shipping = 0;
   shipping = round2(shipping);
   return {

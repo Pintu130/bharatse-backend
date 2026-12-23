@@ -20,6 +20,7 @@ import CartItem from './cartItem.model';
 import BulkOrderEnquiry from './bulkOrderEnquiry.model';
 import ContactEnquiry from './contactEnquiry.model';
 import NewsletterSubscriber from './newsletterSubscriber.model';
+import SiteSetting from './siteSetting.model';
 
 User.hasMany(Address, { foreignKey: 'userId', as: 'addresses', onDelete: 'CASCADE' });
 Address.belongsTo(User, { foreignKey: 'userId', as: 'user' });
@@ -46,10 +47,11 @@ CartItem.belongsTo(User, { foreignKey: 'userId', as: 'user' });
 Product.hasMany(CartItem, { foreignKey: 'productId', as: 'cartItems', onDelete: 'CASCADE' });
 CartItem.belongsTo(Product, { foreignKey: 'productId', as: 'product' });
 
-export { sequelize, Admin, User, Otp, Address, CmsPage, HeroSetting, Category, Size, Brand, Product, Review, Order, OrderItem, DeliveryZone, DeliveryPincode, DeliveryWeightSlab, DeliveryZoneRate, CartItem, BulkOrderEnquiry, ContactEnquiry, NewsletterSubscriber };
+export { sequelize, Admin, User, Otp, Address, CmsPage, HeroSetting, Category, Size, Brand, Product, Review, Order, OrderItem, DeliveryZone, DeliveryPincode, DeliveryWeightSlab, DeliveryZoneRate, CartItem, BulkOrderEnquiry, ContactEnquiry, NewsletterSubscriber, SiteSetting };
 export { seedDefaultAdmin } from './admin.model';
 export { ensureDefaultCmsPages } from './cmsPage.model';
 export { ensureDefaultHero } from './hero.model';
+export { ensureDefaultSiteSettings, getSiteSettings } from './siteSetting.model';
 export async function ensureDefaultDeliverySetup(): Promise<void> {
   const zoneCount = await DeliveryZone.count();
   let zone = await DeliveryZone.findOne({ where: { code: 'ALL' } });
