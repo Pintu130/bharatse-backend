@@ -21,6 +21,7 @@ import BulkOrderEnquiry from './bulkOrderEnquiry.model';
 import ContactEnquiry from './contactEnquiry.model';
 import NewsletterSubscriber from './newsletterSubscriber.model';
 import SiteSetting from './siteSetting.model';
+import PromoCode, { toPromoCode, ensureDefaultPromoCodes } from './promoCode.model';
 
 User.hasMany(Address, { foreignKey: 'userId', as: 'addresses', onDelete: 'CASCADE' });
 Address.belongsTo(User, { foreignKey: 'userId', as: 'user' });
@@ -47,7 +48,8 @@ CartItem.belongsTo(User, { foreignKey: 'userId', as: 'user' });
 Product.hasMany(CartItem, { foreignKey: 'productId', as: 'cartItems', onDelete: 'CASCADE' });
 CartItem.belongsTo(Product, { foreignKey: 'productId', as: 'product' });
 
-export { sequelize, Admin, User, Otp, Address, CmsPage, HeroSetting, Category, Size, Brand, Product, Review, Order, OrderItem, DeliveryZone, DeliveryPincode, DeliveryWeightSlab, DeliveryZoneRate, CartItem, BulkOrderEnquiry, ContactEnquiry, NewsletterSubscriber, SiteSetting };
+export { sequelize, Admin, User, Otp, Address, CmsPage, HeroSetting, Category, Size, Brand, Product, Review, Order, OrderItem, DeliveryZone, DeliveryPincode, DeliveryWeightSlab, DeliveryZoneRate, CartItem, BulkOrderEnquiry, ContactEnquiry, NewsletterSubscriber, SiteSetting, PromoCode, toPromoCode };
+export { ensureDefaultPromoCodes };
 export { seedDefaultAdmin } from './admin.model';
 export { ensureDefaultCmsPages } from './cmsPage.model';
 export { ensureDefaultHero } from './hero.model';
@@ -105,7 +107,14 @@ export const syncDatabase = async (): Promise<void> => {
   if (!('payment_provider' in orderCols)) { await qi.addColumn('orders', 'payment_provider', { type: DataTypes.STRING(40), allowNull: true, defaultValue: null } as never); console.log('[DB] orders.payment_provider column added'); }
   if (!('payment_provider_order_id' in orderCols)) { await qi.addColumn('orders', 'payment_provider_order_id', { type: DataTypes.STRING(120), allowNull: true, defaultValue: null } as never); console.log('[DB] orders.payment_provider_order_id column added'); }
   if (!('payment_provider_payment_id' in orderCols)) { await qi.addColumn('orders', 'payment_provider_payment_id', { type: DataTypes.STRING(120), allowNull: true, defaultValue: null } as never); console.log('[DB] orders.payment_provider_payment_id column added'); }
+  if (!('payment_provider_signature' in orderCols)) { await qi.addColumn('orders', 'payment_provider_signature', { type: DataTypes.STRING(255), allowNull: true, defaultValue: null } as never); console.log('[DB] orders.payment_provider_signature column added'); }
   if (!('paid_at' in orderCols)) { await qi.addColumn('orders', 'paid_at', { type: DataTypes.DATE, allowNull: true, defaultValue: null } as never); console.log('[DB] orders.paid_at column added'); }
+  if (!('refund_id' in orderCols)) { await qi.addColumn('orders', 'refund_id', { type: DataTypes.STRING(120), allowNull: true, defaultValue: null } as never); console.log('[DB] orders.refund_id column added'); }
+  if (!('refund_amount' in orderCols)) { await qi.addColumn('orders', 'refund_amount', { type: DataTypes.DECIMAL(10, 2), allowNull: true, defaultValue: null } as never); console.log('[DB] orders.refund_amount column added'); }
+  if (!('refunded_at' in orderCols)) { await qi.addColumn('orders', 'refunded_at', { type: DataTypes.DATE, allowNull: true, defaultValue: null } as never); console.log('[DB] orders.refunded_at column added'); }
+  if (!('refund_note' in orderCols)) { await qi.addColumn('orders', 'refund_note', { type: DataTypes.STRING(255), allowNull: true, defaultValue: null } as never); console.log('[DB] orders.refund_note column added'); }
+  if (!('promo_code' in orderCols)) { await qi.addColumn('orders', 'promo_code', { type: DataTypes.STRING(50), allowNull: true, defaultValue: null } as never); console.log('[DB] orders.promo_code column added'); }
+  if (!('discount' in orderCols)) { await qi.addColumn('orders', 'discount', { type: DataTypes.DECIMAL(10, 2), allowNull: false, defaultValue: 0 } as never); console.log('[DB] orders.discount column added'); }
   const catCols = (await qi.describeTable('categories')) as Record<string, unknown>;
   if (!('image' in catCols)) { await qi.addColumn('categories', 'image', { type: DataTypes.TEXT, allowNull: true, defaultValue: null } as never); console.log('[DB] categories.image column added'); }
   if (!('banner' in catCols)) { await qi.addColumn('categories', 'banner', { type: DataTypes.TEXT, allowNull: true, defaultValue: null } as never); console.log('[DB] categories.banner column added'); }
@@ -123,6 +132,8 @@ export const syncDatabase = async (): Promise<void> => {
   await BulkOrderEnquiry.sync();
   await ContactEnquiry.sync();
   await NewsletterSubscriber.sync();
+  await PromoCode.sync();
+  await ensureDefaultPromoCodes();
   const bulkOrderCols = (await qi.describeTable('bulk_order_enquiries')) as Record<string, unknown>;
   if (!('categories' in bulkOrderCols)) { await qi.addColumn('bulk_order_enquiries', 'categories', { type: DataTypes.JSONB, allowNull: false, defaultValue: [] } as never); console.log('[DB] bulk_order_enquiries.categories column added'); }
   console.log('[DB] Schema synced');

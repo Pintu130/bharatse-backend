@@ -65,3 +65,14 @@ export const authGlobalLimiter = rateLimit({
     message: 'Too many requests. Please slow down.',
   },
 });
+
+export const paymentVerifyLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many payment verification attempts. Please try again later.',
+  },
+});

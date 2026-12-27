@@ -31,6 +31,7 @@ publicDeliveryRouter.get('/pincodes/:pincode', lookupPincode);
 publicDeliveryRouter.get('/quote', asyncHandler(async (req, res) => {
   const pincode = String(req.query.pincode || '').trim();
   const subtotal = Number(req.query.subtotal || 0);
-  const quote = await quoteShipping(subtotal, pincode);
+  const discount = Number(req.query.discount || 0);
+  const quote = await quoteShipping(subtotal, pincode, discount);
   res.json(new ApiResponse(200, 'Shipping quote', quote));
 }));

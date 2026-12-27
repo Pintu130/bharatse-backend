@@ -16,6 +16,8 @@ export type ShippingQuote = {
   zoneCode?: string | null;
   estimatedDays?: number | null;
   subtotal: number;
+  discount: number;
+  taxableSubtotal: number;
   shipping: number;
   tax: number;
   total: number;
@@ -41,25 +43,28 @@ async function pickRate(zoneId: string | null) {
   return sorted[0] as any;
 }
 
-export async function quoteShipping(subtotalInput: number, pincodeInput?: string): Promise<ShippingQuote> {
+export async function quoteShipping(subtotalInput: number, pincodeInput?: string, discountInput = 0): Promise<ShippingQuote> {
   await ensureDefaultDeliverySetup();
   const settings = await getSiteSettings();
   const subtotal = round2(Math.max(0, n(subtotalInput)));
+  const discount = round2(Math.min(subtotal, Math.max(0, n(discountInput))));
+  const taxableSubtotal = round2(subtotal - discount);
   const pincode = String(pincodeInput || '').trim();
   const freeShippingThreshold = settings.freeDeliveryThreshold;
-  const taxRate = gstRateForSubtotal(subtotal, settings);
-  const tax = round2(subtotal * taxRate);
+  const taxRate = gstRateForSubtotal(taxableSubtotal, settings);
+  const tax = round2(taxableSubtotal * taxRate);
+  const base = { subtotal, discount, taxableSubtotal, tax, taxRate, freeShippingThreshold };
 
   if (!pincode) {
-    return { serviceable: false, pincode, subtotal, shipping: 0, tax, total: round2(subtotal + tax), freeShippingThreshold, isFreeShipping: false, taxRate, message: 'Enter pincode to calculate shipping' };
+    return { ...base, serviceable: false, pincode, shipping: 0, total: round2(taxableSubtotal + tax), isFreeShipping: false, message: 'Enter pincode to calculate shipping' };
   }
   if (!/^\d{6}$/.test(pincode)) {
-    return { serviceable: false, pincode, subtotal, shipping: 0, tax, total: round2(subtotal + tax), freeShippingThreshold, isFreeShipping: false, taxRate, message: 'Enter a valid 6-digit pincode' };
+    return { ...base, serviceable: false, pincode, shipping: 0, total: round2(taxableSubtotal + tax), isFreeShipping: false, message: 'Enter a valid 6-digit pincode' };
   }
 
   const row = await DeliveryPincode.findOne({ where: { pincode }, include: [{ model: DeliveryZone, as: 'zone' }] });
   if (!row) {
-    return { serviceable: false, pincode, subtotal, shipping: 0, tax, total: round2(subtotal + tax), freeShippingThreshold, isFreeShipping: false, taxRate, message: 'Delivery is not available for this pincode yet' };
+    return { ...base, serviceable: false, pincode, shipping: 0, total: round2(taxableSubtotal + tax), isFreeShipping: false, message: 'Delivery is not available for this pincode yet' };
   }
 
   const zone: any = (row as any).zone;
@@ -72,6 +77,7 @@ export async function quoteShipping(subtotalInput: number, pincodeInput?: string
   if (isFreeShipping) shipping = 0;
   shipping = round2(shipping);
   return {
+    ...base,
     serviceable: true,
     pincode,
     city: row.city,
@@ -80,13 +86,9 @@ export async function quoteShipping(subtotalInput: number, pincodeInput?: string
     zoneName: zone?.name ?? null,
     zoneCode: zone?.code ?? null,
     estimatedDays: zone?.estimatedDays ?? null,
-    subtotal,
     shipping,
-    tax,
-    total: round2(subtotal + shipping + tax),
-    freeShippingThreshold,
+    total: round2(taxableSubtotal + shipping + tax),
     isFreeShipping,
-    taxRate,
   };
 }
 

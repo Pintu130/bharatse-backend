@@ -13,6 +13,8 @@ import adminOrderRoutes from './adminOrder.routes';
 import adminBulkOrderRoutes from './adminBulkOrder.routes';
 import adminContactEnquiryRoutes from './adminContactEnquiry.routes';
 import orderRoutes from './order.routes';
+import paymentRoutes from './payment.routes';
+import { webhookRouter, publicPaymentRouter } from './paymentPublic.routes';
 import bulkOrderRoutes from './bulkOrder.routes';
 import contactEnquiryRoutes from './contactEnquiry.routes';
 import newsletterRoutes from './newsletter.routes';
@@ -26,6 +28,7 @@ import { adminHeroRouter, publicHeroRouter } from './hero.routes';
 import uploadRoutes from './upload.routes';
 import { adminDeliveryRouter, publicDeliveryRouter } from './delivery.routes';
 import { adminSiteSettingRouter, publicSiteSettingRouter } from './siteSetting.routes';
+import { adminPromoCodeRouter, publicPromoCodeRouter } from './promoCode.routes';
 import { ApiResponse } from '../utils/ApiResponse';
 
 const router = Router();
@@ -50,6 +53,9 @@ router.use('/admin/contact-enquiries', adminContactEnquiryRoutes);
 router.use('/admin/newsletter', adminNewsletterRoutes);
 router.use('/admin/delivery', adminDeliveryRouter);
 router.use('/orders', orderRoutes);
+router.use('/orders', paymentRoutes);
+router.use('/payments', webhookRouter);
+router.use('/payments', publicPaymentRouter);
 router.use('/bulk-orders', bulkOrderRoutes);
 router.use('/contact-enquiries', contactEnquiryRoutes);
 router.use('/newsletter', newsletterRoutes);
@@ -64,6 +70,8 @@ router.use('/upload', uploadRoutes);
 router.use('/delivery', publicDeliveryRouter);
 router.use('/admin/settings', adminSiteSettingRouter);
 router.use('/settings', publicSiteSettingRouter);
+router.use('/admin/promo-codes', adminPromoCodeRouter);
+router.use('/promo-codes', publicPromoCodeRouter);
 
 export default router;
 

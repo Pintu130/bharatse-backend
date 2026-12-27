@@ -10,6 +10,8 @@ import { ApiError } from '../utils/ApiError';
 import { ApiResponse } from '../utils/ApiResponse';
 import { asyncHandler } from '../utils/asyncHandler';
 import { quoteShipping, assertServiceableOrThrow } from '../services/shipping.service';
+import { assertValidPromoCode } from '../services/promo.service';
+import { createGatewayOrder, getRazorpayKeyId, toPaise } from '../services/razorpay.service';
 
 type OrderRow = InstanceType<typeof Order> & { items?: InstanceType<typeof OrderItem>[]; user?: InstanceType<typeof User> | null };
 type OrderItemRow = InstanceType<typeof OrderItem>;
@@ -27,11 +29,13 @@ function makeOrderNumber() {
   return `BS-${y}-${rand}`;
 }
 
-function trackingFor(status: OrderStatus, placedAt: Date, deliveredAt: Date | null) {
+function trackingFor(status: OrderStatus, placedAt: Date, deliveredAt: Date | null, paymentStatus?: string) {
   const fmt = (d: Date) => d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
   const steps = [
     { label: 'Order placed', date: fmt(placedAt) },
-    { label: 'Payment confirmed', date: fmt(placedAt) },
+    paymentStatus === 'Paid' || paymentStatus === 'Refunded'
+      ? { label: 'Payment confirmed', date: fmt(placedAt) }
+      : { label: 'Payment pending', date: 'Awaiting payment' },
   ];
   if (status === 'Cancelled') {
     steps.push({ label: 'Order cancelled', date: fmt(new Date()) });
@@ -64,12 +68,20 @@ const toItem = (item: OrderItemRow) => ({
   lineTotal: num(item.lineTotal),
 });
 
-const toOrder = (order: OrderRow) => ({
+export const toOrder = (order: OrderRow) => ({
   id: order.id,
   orderNumber: order.orderNumber,
   status: order.status,
   paymentMethod: order.paymentMethod,
   paymentStatus: order.paymentStatus,
+  paymentProvider: order.paymentProvider ?? null,
+  paymentProviderOrderId: order.paymentProviderOrderId ?? null,
+  paymentProviderPaymentId: order.paymentProviderPaymentId ?? null,
+  paidAt: iso(order.paidAt),
+  refundId: order.refundId ?? null,
+  refundAmount: order.refundAmount === null || order.refundAmount === undefined ? null : num(order.refundAmount),
+  refundedAt: iso(order.refundedAt),
+  refundNote: order.refundNote ?? null,
   customerName: order.customerName,
   customerPhone: order.customerPhone,
   customerEmail: order.customerEmail,
@@ -81,6 +93,8 @@ const toOrder = (order: OrderRow) => ({
     pincode: order.pincode,
   },
   subtotal: num(order.subtotal),
+  discount: num(order.discount),
+  promoCode: order.promoCode ?? null,
   shipping: num(order.shipping),
   tax: num(order.tax),
   total: num(order.total),
@@ -88,7 +102,7 @@ const toOrder = (order: OrderRow) => ({
   deliveredAt: iso(order.deliveredAt),
   createdAt: iso(order.createdAt),
   items: (order.items || []).map(toItem),
-  tracking: trackingFor(order.status, order.placedAt || order.createdAt || new Date(), order.deliveredAt),
+  tracking: trackingFor(order.status, order.placedAt || order.createdAt || new Date(), order.deliveredAt, order.paymentStatus),
   user: order.user ? { id: order.user.id, name: order.user.name, email: order.user.email, phone: order.user.phone } : undefined,
 });
 
@@ -117,6 +131,7 @@ export const createOrder = asyncHandler(async (req: Request, res: Response) => {
     saveAddress?: boolean;
     address?: { name?: string; phone?: string; email?: string; line1?: string; line2?: string; houseNo?: string; street?: string; city?: string; state?: string; pincode?: string; label?: string };
     paymentMethod?: string;
+    promoCode?: string | null;
   };
 
   const itemsInput = Array.isArray(body.items) ? body.items : [];
@@ -175,12 +190,20 @@ export const createOrder = asyncHandler(async (req: Request, res: Response) => {
   if (!line1 || !city || !state || !pincode) throw new ApiError(400, 'Delivery address is required');
 
   const subtotal = orderItems.reduce((s, it) => s + it.lineTotal, 0);
-  const quote = await quoteShipping(subtotal, pincode);
+  const promoInput = body.promoCode ? String(body.promoCode).trim() : '';
+  const promo = promoInput ? await assertValidPromoCode(promoInput, subtotal) : null;
+  const discount = promo ? promo.discount : 0;
+  const quote = await quoteShipping(subtotal, pincode, discount);
   assertServiceableOrThrow(quote);
   const shipping = quote.shipping;
   const tax = quote.tax;
   const total = quote.total;
   const orderNumber = await generateUniqueOrderNumber();
+  const gatewayOrder = await createGatewayOrder({
+    amount: total,
+    receipt: orderNumber,
+    notes: { orderNumber, userId: user.id },
+  });
 
   const created = await sequelize.transaction(async (tx) => {
     if (!body.addressId && body.saveAddress) {
@@ -201,8 +224,10 @@ export const createOrder = asyncHandler(async (req: Request, res: Response) => {
         orderNumber,
         userId: user.id,
         status: 'Processing',
-        paymentMethod: String(body.paymentMethod || 'Online').trim() || 'Online',
-        paymentStatus: 'Paid',
+        paymentMethod: 'Online',
+        paymentStatus: 'Pending',
+        paymentProvider: 'razorpay',
+        paymentProviderOrderId: gatewayOrder.id,
         customerName,
         customerPhone,
         customerEmail,
@@ -212,6 +237,8 @@ export const createOrder = asyncHandler(async (req: Request, res: Response) => {
         state,
         pincode,
         subtotal,
+        discount,
+        promoCode: promo ? promo.promo.code : null,
         shipping,
         tax,
         total,
@@ -225,7 +252,15 @@ export const createOrder = asyncHandler(async (req: Request, res: Response) => {
     return order as OrderRow;
   });
 
-  res.status(201).json(new ApiResponse(201, 'Order placed', toOrder(created)));
+  res.status(201).json(new ApiResponse(201, 'Payment initiated', {
+    order: toOrder(created),
+    razorpay: {
+      keyId: getRazorpayKeyId(),
+      orderId: gatewayOrder.id,
+      amount: toPaise(total),
+      currency: 'INR',
+    },
+  }));
 });
 
 export const listMyOrders = asyncHandler(async (req: Request, res: Response) => {
