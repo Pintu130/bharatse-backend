@@ -13,6 +13,12 @@ const slugify = (value: string) => value.toLowerCase().trim().replace(/&/g, 'and
 const asStr = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 const asNum = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v));
 const asStrArr = (v: unknown) => Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean) : [];
+const asFaqs = (v: unknown) => Array.isArray(v)
+  ? v.slice(0, 20).map((item) => {
+      const obj = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
+      return { question: asStr(obj.question), answer: asStr(obj.answer) };
+    }).filter((faq) => faq.question && faq.answer)
+  : [];
 
 async function uniqueSlug(base: string, ignoreId?: string): Promise<string> {
   const root = slugify(base) || 'product';
@@ -70,6 +76,7 @@ const toDto = (p: Row, name?: string | null) => ({
   sizes: Array.isArray(p.sizes) ? p.sizes : [],
   colors: Array.isArray(p.colors) ? p.colors : [],
   keywords: Array.isArray(p.keywords) ? p.keywords : [],
+  faqs: asFaqs(p.faqs),
   seoTitle: p.seoTitle,
   seoDescription: p.seoDescription,
   isActive: p.isActive,
@@ -104,6 +111,7 @@ function pickPayload(body: Record<string, unknown>) {
     sizes: asStrArr(body.sizes).map((s) => s.toUpperCase()),
     colors: asStrArr(body.colors),
     keywords: asStrArr(body.keywords),
+    faqs: asFaqs(body.faqs),
     seoTitle: asStr(body.seoTitle) || null,
     seoDescription: asStr(body.seoDescription) || null,
     isActive: typeof body.isActive === 'boolean' ? body.isActive : undefined,
@@ -270,6 +278,7 @@ export const updateProduct = asyncHandler(async (req: Request, res: Response) =>
     sizes: body.sizes,
     colors: body.colors,
     keywords: body.keywords,
+    faqs: body.faqs,
     seoTitle: body.seoTitle,
     seoDescription: body.seoDescription,
     ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),

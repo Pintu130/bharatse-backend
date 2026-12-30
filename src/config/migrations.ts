@@ -52,5 +52,10 @@ export async function runMigrations(): Promise<void> {
     ALTER TYPE "enum_otps_purpose" ADD VALUE IF NOT EXISTS 'phone_change'
   `);
 
+  await sequelize.query(`
+    ALTER TABLE "products"
+      ADD COLUMN IF NOT EXISTS "faqs" JSONB NOT NULL DEFAULT '[]'::jsonb
+  `);
+
   console.log('[DB] Migrations applied');
 }

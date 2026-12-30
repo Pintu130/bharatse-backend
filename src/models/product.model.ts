@@ -24,6 +24,7 @@ class Product extends Model {
   declare sizes: CreationOptional<string[]>;
   declare colors: CreationOptional<string[]>;
   declare keywords: CreationOptional<string[]>;
+  declare faqs: CreationOptional<Array<{ question: string; answer: string }>>;
   declare seoTitle: string | null;
   declare seoDescription: string | null;
   declare isActive: CreationOptional<boolean>;
@@ -56,6 +57,7 @@ Product.init(
     sizes: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
     colors: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
     keywords: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+    faqs: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
     seoTitle: { type: DataTypes.STRING(255), allowNull: true },
     seoDescription: { type: DataTypes.TEXT, allowNull: true },
     isActive: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
