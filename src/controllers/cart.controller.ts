@@ -96,7 +96,18 @@ export const addCartItem = asyncHandler(async (req: Request, res: Response) => {
   if (existing) {
     await existing.update({ quantity: Math.min(10, existing.quantity + quantity) });
   } else {
-    await CartItem.create({ userId: req.userId, productId: product.id, quantity });
+    try {
+      await CartItem.create({ userId: req.userId, productId: product.id, quantity });
+    } catch (error) {
+      const name = (error as { name?: string })?.name;
+      if (name === 'SequelizeUniqueConstraintError') {
+        const conflicted = await CartItem.findOne({ where: { userId: req.userId, productId: product.id } });
+        if (conflicted) await conflicted.update({ quantity: Math.min(10, conflicted.quantity + quantity) });
+        else throw error;
+      } else {
+        throw error;
+      }
+    }
   }
 
   const data = await cartDto(req.userId);
@@ -158,7 +169,18 @@ export const syncMyCart = asyncHandler(async (req: Request, res: Response) => {
     if (existing) {
       await existing.update({ quantity: Math.min(10, existing.quantity + item.quantity) });
     } else {
-      await CartItem.create({ userId: req.userId, productId: product.id, quantity: item.quantity });
+      try {
+        await CartItem.create({ userId: req.userId, productId: product.id, quantity: item.quantity });
+      } catch (error) {
+        const name = (error as { name?: string })?.name;
+        if (name === 'SequelizeUniqueConstraintError') {
+          const conflicted = await CartItem.findOne({ where: { userId: req.userId, productId: product.id } });
+          if (conflicted) await conflicted.update({ quantity: Math.min(10, conflicted.quantity + item.quantity) });
+          else throw error;
+        } else {
+          throw error;
+        }
+      }
     }
   }
 

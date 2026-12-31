@@ -21,7 +21,7 @@ import BulkOrderEnquiry from './bulkOrderEnquiry.model';
 import ContactEnquiry from './contactEnquiry.model';
 import NewsletterSubscriber from './newsletterSubscriber.model';
 import SiteSetting from './siteSetting.model';
-import PromoCode, { toPromoCode, ensureDefaultPromoCodes } from './promoCode.model';
+import PromoCode, { toPromoCode } from './promoCode.model';
 
 User.hasMany(Address, { foreignKey: 'userId', as: 'addresses', onDelete: 'CASCADE' });
 Address.belongsTo(User, { foreignKey: 'userId', as: 'user' });
@@ -49,7 +49,6 @@ Product.hasMany(CartItem, { foreignKey: 'productId', as: 'cartItems', onDelete: 
 CartItem.belongsTo(Product, { foreignKey: 'productId', as: 'product' });
 
 export { sequelize, Admin, User, Otp, Address, CmsPage, HeroSetting, Category, Size, Brand, Product, Review, Order, OrderItem, DeliveryZone, DeliveryPincode, DeliveryWeightSlab, DeliveryZoneRate, CartItem, BulkOrderEnquiry, ContactEnquiry, NewsletterSubscriber, SiteSetting, PromoCode, toPromoCode };
-export { ensureDefaultPromoCodes };
 export { seedDefaultAdmin } from './admin.model';
 export { ensureDefaultCmsPages } from './cmsPage.model';
 export { ensureDefaultHero } from './hero.model';
@@ -133,7 +132,6 @@ export const syncDatabase = async (): Promise<void> => {
   await ContactEnquiry.sync();
   await NewsletterSubscriber.sync();
   await PromoCode.sync();
-  await ensureDefaultPromoCodes();
   const bulkOrderCols = (await qi.describeTable('bulk_order_enquiries')) as Record<string, unknown>;
   if (!('categories' in bulkOrderCols)) { await qi.addColumn('bulk_order_enquiries', 'categories', { type: DataTypes.JSONB, allowNull: false, defaultValue: [] } as never); console.log('[DB] bulk_order_enquiries.categories column added'); }
   console.log('[DB] Schema synced');

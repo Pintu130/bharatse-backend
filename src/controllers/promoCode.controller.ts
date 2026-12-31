@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { Op } from 'sequelize';
-import PromoCode, { ensureDefaultPromoCodes, toPromoCode, type DiscountType } from '../models/promoCode.model';
+import PromoCode, { toPromoCode, type DiscountType } from '../models/promoCode.model';
 import { ApiError } from '../utils/ApiError';
 import { ApiResponse } from '../utils/ApiResponse';
 import { asyncHandler } from '../utils/asyncHandler';
@@ -88,7 +88,6 @@ function parsePayload(body: any, existing?: InstanceType<typeof PromoCode>) {
 }
 
 export const listPromoCodes = asyncHandler(async (req: Request, res: Response) => {
-  await ensureDefaultPromoCodes();
   const search = asStr(req.query.search);
   const status = asStr(req.query.status) || 'all';
   const from = asStr(req.query.from);
@@ -172,7 +171,6 @@ export const deletePromoCode = asyncHandler(async (req: Request, res: Response) 
 });
 
 export const validatePromo = asyncHandler(async (req: Request, res: Response) => {
-  await ensureDefaultPromoCodes();
   const body = req.body || {};
   const code = body.code !== undefined ? body.code : req.query.code;
   const subtotal = body.subtotal !== undefined ? body.subtotal : req.query.subtotal;
